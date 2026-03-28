@@ -1,1 +1,58 @@
-project_id = "lqduauyrwwlrbtnxkiev"
+project_id = "vmxrfluiezrhnrqhtydo"
+
+[functions.financial-agent-chat]
+verify_jwt = false
+
+[functions.financial-agent-actions]
+verify_jwt = false
+
+[functions.admin-send-custom-email]
+verify_jwt = false
+
+[functions.admin-list-users]
+verify_jwt = false
+
+[functions.mfa-send-email-otp]
+verify_jwt = false
+
+[functions.mfa-verify-email-otp]
+verify_jwt = false
+
+[functions.bot-scripts-admin]
+verify_jwt = false
+
+[functions.worker-router]
+verify_jwt = false
+
+[functions.whatsapp-ingest]
+verify_jwt = false
+
+[functions.admin-customer-product-webhook]
+verify_jwt = false
+
+[functions.whatsapp-internal-flow]
+verify_jwt = false
+
+[functions.whatsapp-internal-chat]
+verify_jwt = false
+
+[functions.whatsapp-bot-engine]
+verify_jwt = false
+
+[functions.bot-send-report]
+verify_jwt = false
+
+[functions.bot-knowledge-process]
+verify_jwt = false
+
+[functions.vero-scan]
+verify_jwt = false
+
+[functions.auditt-onboard]
+verify_jwt = false
+
+[functions.auditt-price-audit]
+verify_jwt = false
+
+[functions.fleet-notify]
+verify_jwt = false
