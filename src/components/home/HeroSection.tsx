@@ -8,12 +8,9 @@ export const HeroSection = () => {
   return (
     <section className="relative py-20 overflow-hidden">
       {/* Vídeo como background */}
-      <video
+      <img
         src={heroBannerVideo}
-        autoPlay
-        loop
-        muted
-        playsInline
+        alt="Hero banner"
         className="absolute inset-0 w-full h-full object-cover"
       />
 
