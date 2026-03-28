@@ -1,11 +1,14 @@
 /**
- * Shared AI Provider helpers — Groq (Llama 3) primary, with OpenAI/Gemini fallback
- * Used by whatsapp-bot-engine, whatsapp-internal-chat, etc.
+ * Shared AI Provider helpers
+ * Priority: groq → lovable (Lovable AI Gateway) → openai → google
+ * 
+ * Lovable AI Gateway uses LOVABLE_API_KEY (auto-provisioned) and provides
+ * access to top-tier models (Gemini, GPT-5) without external API keys.
  */
 
 // ========== Types ==========
 
-export type ResolvedProvider = "groq" | "openai" | "google";
+export type ResolvedProvider = "groq" | "openai" | "google" | "lovable";
 
 export interface AICallOptions {
   apiKey: string;
@@ -20,6 +23,89 @@ export interface AIUsageResult {
   tokensInput: number;
   tokensOutput: number;
   tokensTotal: number;
+}
+
+// ========== Lovable AI Gateway (primary fallback) ==========
+
+const LOVABLE_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
+
+export async function lovableChat(
+  opts: AICallOptions,
+  userContent: string | any[],
+): Promise<AIUsageResult> {
+  const resp = await fetch(LOVABLE_GATEWAY_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${opts.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: opts.model || "google/gemini-3-flash-preview",
+      temperature: clampNumber(opts.temperature, 0, 2, 0.7),
+      max_tokens: clampNumber(opts.maxTokens, 1, 8192, 512),
+      messages: [
+        { role: "system", content: opts.systemPrompt || "" },
+        ...(typeof userContent === "string"
+          ? [{ role: "user", content: userContent }]
+          : [{ role: "user", content: userContent }]),
+      ],
+    }),
+  });
+
+  const json = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    if (resp.status === 429) throw new Error("rate_limited:lovable_gateway");
+    if (resp.status === 402) throw new Error("credits_exhausted:lovable_gateway");
+    throw new Error(`lovable_error:${resp.status}:${safeStringify(json)}`);
+  }
+  const text = json?.choices?.[0]?.message?.content?.trim() || "";
+  const usage = json?.usage;
+  return {
+    text,
+    tokensInput: usage?.prompt_tokens || 0,
+    tokensOutput: usage?.completion_tokens || 0,
+    tokensTotal: usage?.total_tokens || 0,
+  };
+}
+
+export async function lovableMultimodal(
+  opts: AICallOptions,
+  imageUrl: string,
+  textPrompt: string,
+): Promise<AIUsageResult> {
+  const resp = await fetch(LOVABLE_GATEWAY_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${opts.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: opts.model || "google/gemini-2.5-flash",
+      temperature: clampNumber(opts.temperature, 0, 2, 0.7),
+      max_tokens: clampNumber(opts.maxTokens, 1, 8192, 512),
+      messages: [
+        { role: "system", content: opts.systemPrompt || "" },
+        {
+          role: "user",
+          content: [
+            { type: "image_url", image_url: { url: imageUrl } },
+            { type: "text", text: textPrompt },
+          ],
+        },
+      ],
+    }),
+  });
+
+  const json = await resp.json().catch(() => null);
+  if (!resp.ok) throw new Error(`lovable_multimodal_error:${resp.status}:${safeStringify(json)}`);
+  const text = json?.choices?.[0]?.message?.content?.trim() || "";
+  const usage = json?.usage;
+  return {
+    text,
+    tokensInput: usage?.prompt_tokens || 0,
+    tokensOutput: usage?.completion_tokens || 0,
+    tokensTotal: usage?.total_tokens || 0,
+  };
 }
 
 // ========== Groq (OpenAI-compatible) ==========
@@ -194,6 +280,7 @@ export async function processText(
   opts: AICallOptions,
   text: string,
 ): Promise<AIUsageResult> {
+  if (provider === "lovable") return lovableChat(opts, text);
   if (provider === "groq") return groqChat(opts, text);
   if (provider === "google") return geminiChat(opts, text);
   return openaiChat(opts, text);
@@ -207,13 +294,23 @@ export async function processImage(
 ): Promise<AIUsageResult> {
   const prompt = caption || "Analise esta imagem detalhadamente. Responda em português.";
 
+  // Lovable AI Gateway supports multimodal via image_url
+  if (provider === "lovable") {
+    return lovableMultimodal(opts, imageUrl, prompt);
+  }
+
   if (provider === "google") {
     const { base64, mimeType } = await downloadAsBase64(imageUrl);
     return geminiMultimodal(opts, { mimeType, data: base64 }, prompt);
   }
 
-  // Groq doesn't support vision natively — fallback to text description
+  // Groq doesn't support vision natively — use Lovable AI Gateway for vision
   if (provider === "groq") {
+    const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+    if (lovableKey) {
+      const visionOpts = { ...opts, apiKey: lovableKey, model: "google/gemini-2.5-flash" };
+      return lovableMultimodal(visionOpts, imageUrl, prompt);
+    }
     return groqChat(opts, caption
       ? `O usuário enviou uma imagem com a legenda: "${caption}". Responda de forma útil em português.`
       : "O usuário enviou uma imagem. Infelizmente não consigo analisar imagens no momento. Peça para descrever o conteúdo em texto.");
@@ -230,6 +327,22 @@ export async function processAudio(
   opts: AICallOptions,
   audioUrl: string,
 ): Promise<AIUsageResult> {
+  // Lovable AI: download audio, convert to base64, send as multimodal
+  if (provider === "lovable") {
+    try {
+      const { base64, mimeType } = await downloadAsBase64(audioUrl);
+      const dataUrl = `data:${mimeType};base64,${base64}`;
+      return lovableMultimodal(
+        { ...opts, model: "google/gemini-2.5-flash" },
+        dataUrl,
+        "Transcreva este áudio com precisão e depois analise o conteúdo. Responda em português.",
+      );
+    } catch (e) {
+      console.error("lovable_audio_error:", e);
+      return lovableChat(opts, "O usuário enviou um áudio mas não foi possível processá-lo. Peça para enviar como texto.");
+    }
+  }
+
   if (provider === "google") {
     const { base64, mimeType } = await downloadAsBase64(audioUrl);
     return geminiMultimodal(
@@ -262,6 +375,19 @@ export async function processAudio(
       const transcription = transcribeJson?.text || "";
       return groqChat(opts, `[Transcrição do áudio]: ${transcription}`);
     } catch (e) {
+      // Fallback to Lovable AI for audio if Groq fails
+      const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+      if (lovableKey) {
+        try {
+          const { base64, mimeType } = await downloadAsBase64(audioUrl);
+          const dataUrl = `data:${mimeType};base64,${base64}`;
+          return lovableMultimodal(
+            { ...opts, apiKey: lovableKey, model: "google/gemini-2.5-flash" },
+            dataUrl,
+            "Transcreva este áudio com precisão e depois analise o conteúdo. Responda em português.",
+          );
+        } catch { /* fall through */ }
+      }
       return groqChat(opts, "O usuário enviou um áudio mas não foi possível transcrevê-lo. Peça para enviar como texto.");
     }
   }
@@ -282,6 +408,23 @@ export async function processDocument(
   mimeType?: string,
 ): Promise<AIUsageResult> {
   const prompt = `Analise este documento "${fileName}" detalhadamente. Resuma o conteúdo, extraia informações importantes e responda em português.`;
+
+  if (provider === "lovable") {
+    try {
+      const resp = await fetch(documentUrl);
+      if (!resp.ok) throw new Error(`doc_download_failed:${resp.status}`);
+      const contentType = resp.headers.get("content-type") || "";
+      if (contentType.includes("text") || contentType.includes("json") || contentType.includes("xml") || contentType.includes("csv")) {
+        const text = await resp.text();
+        return lovableChat(opts, `[Documento: ${fileName}]\n\n${text.slice(0, 12000)}\n\n---\n${prompt}`);
+      }
+      // Try as multimodal for PDFs/images
+      const dataUrl = `data:${mimeType || contentType};base64,${btoa(String.fromCharCode(...new Uint8Array(await resp.arrayBuffer())))}`;
+      return lovableMultimodal({ ...opts, model: "google/gemini-2.5-flash" }, dataUrl, prompt);
+    } catch {
+      return lovableChat(opts, `O usuário enviou um documento "${fileName}" mas não foi possível processá-lo.`);
+    }
+  }
 
   if (provider === "google") {
     const downloaded = await downloadAsBase64(documentUrl);
@@ -305,6 +448,23 @@ export async function processDocument(
       return chatFn(opts, `[Documento: ${fileName}]\n\n${truncated}\n\n---\nAnalise este documento detalhadamente. Responda em português.`);
     }
 
+    // For binary docs with Groq, try Lovable AI fallback
+    if (provider === "groq") {
+      const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+      if (lovableKey) {
+        const buffer = await resp.arrayBuffer();
+        if (buffer.byteLength < 10 * 1024 * 1024) {
+          const b64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
+          const dataUrl = `data:${contentType};base64,${b64}`;
+          return lovableMultimodal(
+            { ...opts, apiKey: lovableKey, model: "google/gemini-2.5-flash" },
+            dataUrl,
+            prompt,
+          );
+        }
+      }
+    }
+
     const chatFn = provider === "groq" ? groqChat : openaiChat;
     return chatFn(opts, `O usuário enviou um documento chamado "${fileName}" (tipo: ${contentType}). Peça ao usuário para copiar e colar o conteúdo como texto.`);
   } catch {
@@ -323,6 +483,14 @@ export async function processVideo(
     ? `O usuário enviou um vídeo com a legenda: "${caption}". Analise e responda em português.`
     : "O usuário enviou um vídeo. Analise o conteúdo e responda em português.";
 
+  if (provider === "lovable") {
+    try {
+      return lovableMultimodal({ ...opts, model: "google/gemini-2.5-flash" }, videoUrl, prompt);
+    } catch {
+      return lovableChat(opts, `${prompt}\n\n(Nota: não foi possível processar o vídeo.)`);
+    }
+  }
+
   if (provider === "google") {
     try {
       const { base64, mimeType } = await downloadAsBase64(videoUrl);
@@ -332,7 +500,20 @@ export async function processVideo(
     }
   }
 
-  // Groq/OpenAI don't support video directly
+  // Groq: try Lovable AI for video analysis
+  if (provider === "groq") {
+    const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+    if (lovableKey) {
+      try {
+        return lovableMultimodal(
+          { ...opts, apiKey: lovableKey, model: "google/gemini-2.5-flash" },
+          videoUrl,
+          prompt,
+        );
+      } catch { /* fall through */ }
+    }
+  }
+
   const chatFn = provider === "groq" ? groqChat : openaiChat;
   return chatFn(opts, prompt + "\n\n(Nota: análise visual de vídeo não disponível neste modelo.)");
 }
@@ -344,12 +525,20 @@ export async function processSticker(
 ): Promise<AIUsageResult> {
   const prompt = "O usuário enviou um sticker/figurinha. Reaja de forma divertida e amigável em português.";
 
+  if (provider === "lovable") {
+    return lovableMultimodal(opts, stickerUrl, prompt);
+  }
+
   if (provider === "google") {
     const { base64, mimeType } = await downloadAsBase64(stickerUrl);
     return geminiMultimodal(opts, { mimeType, data: base64 }, prompt);
   }
 
   if (provider === "groq") {
+    const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+    if (lovableKey) {
+      return lovableMultimodal({ ...opts, apiKey: lovableKey, model: "google/gemini-2.5-flash" }, stickerUrl, prompt);
+    }
     return groqChat(opts, prompt);
   }
 
@@ -369,10 +558,9 @@ export interface ResolvedCredentials {
 
 /**
  * Resolves AI credentials based on provider setting.
- * Priority: groq > google > openai
- * - "novalink": uses admin-managed keys (platform credits)
- * - "groq": uses client's Groq key or evolution_instances groq_api_key
- * - "openai"/"google": uses client's own keys
+ * Priority: groq (user key) → lovable (auto) → openai → google
+ * 
+ * LOVABLE_API_KEY is always available as ultimate fallback.
  */
 export async function resolveAICredentials(
   service: any,
@@ -384,42 +572,54 @@ export async function resolveAICredentials(
   let apiKey = "";
   let resolvedProvider: ResolvedProvider = "groq";
 
-  if (provider === "groq" || provider === "novalink") {
-    // First try evolution_instances groq_api_key for this customer_product
-    if (customerProductId) {
-      const { data: evoInstance } = await service
-        .from("evolution_instances")
-        .select("groq_api_key")
-        .eq("customer_product_id", customerProductId)
-        .eq("is_active", true)
-        .maybeSingle();
-
-      if (evoInstance?.groq_api_key?.trim()) {
-        apiKey = evoInstance.groq_api_key.trim();
-        resolvedProvider = "groq";
-      }
-    }
-
-    // Fallback: client's groq key in product_credentials
-    if (!apiKey) {
-      for (const slug of ["bots-automacao", "ai"]) {
-        const { data: cred } = await service
-          .from("product_credentials")
-          .select("credential_value")
-          .eq("user_id", userId)
-          .eq("product_slug", slug)
-          .eq("credential_key", "groq_api_key")
+  if (provider === "groq" || provider === "novalink" || provider === "lovable") {
+    // First try Groq keys
+    if (provider !== "lovable") {
+      // Try evolution_instances groq_api_key for this customer_product
+      if (customerProductId) {
+        const { data: evoInstance } = await service
+          .from("evolution_instances")
+          .select("groq_api_key")
+          .eq("customer_product_id", customerProductId)
+          .eq("is_active", true)
           .maybeSingle();
 
-        if (cred?.credential_value?.trim()) {
-          apiKey = cred.credential_value.trim();
+        if (evoInstance?.groq_api_key?.trim()) {
+          apiKey = evoInstance.groq_api_key.trim();
           resolvedProvider = "groq";
-          break;
+        }
+      }
+
+      // Fallback: client's groq key in product_credentials
+      if (!apiKey) {
+        for (const slug of ["bots-automacao", "ai"]) {
+          const { data: cred } = await service
+            .from("product_credentials")
+            .select("credential_value")
+            .eq("user_id", userId)
+            .eq("product_slug", slug)
+            .eq("credential_key", "groq_api_key")
+            .maybeSingle();
+
+          if (cred?.credential_value?.trim()) {
+            apiKey = cred.credential_value.trim();
+            resolvedProvider = "groq";
+            break;
+          }
         }
       }
     }
 
-    // Fallback for novalink: try admin's groq key
+    // Fallback: Lovable AI Gateway (always available)
+    if (!apiKey) {
+      const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+      if (lovableKey) {
+        apiKey = lovableKey;
+        resolvedProvider = "lovable";
+      }
+    }
+
+    // Fallback for novalink: try admin's keys
     if (!apiKey && provider === "novalink") {
       const { data: adminRole } = await service
         .from("user_roles")
@@ -465,12 +665,22 @@ export async function resolveAICredentials(
         break;
       }
     }
+
+    // Even for explicit providers, fallback to Lovable AI
+    if (!apiKey) {
+      const lovableKey = Deno.env.get("LOVABLE_API_KEY");
+      if (lovableKey) {
+        apiKey = lovableKey;
+        resolvedProvider = "lovable";
+      }
+    }
   }
 
   if (!apiKey) return null;
 
   // Default model per provider
   const defaultModels: Record<ResolvedProvider, string> = {
+    lovable: "google/gemini-3-flash-preview",
     groq: "llama-3.3-70b-versatile",
     google: "gemini-2.5-flash",
     openai: "gpt-4o-mini",
@@ -479,16 +689,33 @@ export async function resolveAICredentials(
   let model = configModel || defaultModels[resolvedProvider];
 
   // Validate model matches provider
-  const isGroqModel = model.startsWith("llama") || model.startsWith("mixtral") || model.startsWith("gemma");
-  const isGeminiModel = model.startsWith("models/") || model.startsWith("gemini");
-  const isOpenAIModel = model.startsWith("gpt") || model.startsWith("o1") || model.startsWith("o3");
+  if (resolvedProvider === "lovable") {
+    // Lovable AI supports multiple model formats - map common ones
+    const isGroqModel = model.startsWith("llama") || model.startsWith("mixtral") || model.startsWith("gemma");
+    const isGeminiModel = model.startsWith("gemini");
+    const isOpenAIModel = model.startsWith("gpt") || model.startsWith("o1") || model.startsWith("o3");
+    
+    if (isGroqModel) {
+      model = "google/gemini-3-flash-preview"; // Map Groq models to Lovable equivalent
+    } else if (isGeminiModel && !model.startsWith("google/")) {
+      model = `google/${model}`; // Add prefix for Lovable gateway
+    } else if (isOpenAIModel && !model.startsWith("openai/")) {
+      model = `openai/${model}`;
+    } else if (!model.includes("/")) {
+      model = defaultModels.lovable;
+    }
+  } else {
+    const isGroqModel = model.startsWith("llama") || model.startsWith("mixtral") || model.startsWith("gemma");
+    const isGeminiModel = model.startsWith("models/") || model.startsWith("gemini");
+    const isOpenAIModel = model.startsWith("gpt") || model.startsWith("o1") || model.startsWith("o3");
 
-  if (resolvedProvider === "groq" && !isGroqModel) {
-    model = defaultModels.groq;
-  } else if (resolvedProvider === "google" && !isGeminiModel) {
-    model = defaultModels.google;
-  } else if (resolvedProvider === "openai" && !isOpenAIModel) {
-    model = defaultModels.openai;
+    if (resolvedProvider === "groq" && !isGroqModel) {
+      model = defaultModels.groq;
+    } else if (resolvedProvider === "google" && !isGeminiModel) {
+      model = defaultModels.google;
+    } else if (resolvedProvider === "openai" && !isOpenAIModel) {
+      model = defaultModels.openai;
+    }
   }
 
   return { apiKey, resolvedProvider, model };
