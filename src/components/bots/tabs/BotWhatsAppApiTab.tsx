@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   MessageCircle, Loader2, CheckCircle2,
-  RefreshCw, Smartphone, QrCode, Webhook, Trash2, Wifi, WifiOff
+  Smartphone, QrCode, Webhook, Trash2, Wifi, WifiOff
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
@@ -34,8 +34,6 @@ export function BotWhatsAppApiTab({
 
   const [creating, setCreating] = useState(false);
   const [loadingQr, setLoadingQr] = useState(false);
-  const [settingWebhook, setSettingWebhook] = useState(false);
-  const [checkingStatus, setCheckingStatus] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [qrCodeBase64, setQrCodeBase64] = useState<string | null>(null);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
@@ -43,8 +41,11 @@ export function BotWhatsAppApiTab({
   const [webhookConfigured, setWebhookConfigured] = useState(false);
   const [hasInstance, setHasInstance] = useState(false);
   const [instanceName, setInstanceName] = useState('');
+  const [pollingStatus, setPollingStatus] = useState(false);
 
-  // Load existing instance
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Load existing instance & check initial status
   useEffect(() => {
     if (!customerProductId) return;
     (async () => {
@@ -59,9 +60,18 @@ export function BotWhatsAppApiTab({
         onInstanceIdChange(data.instance_name || '');
         setHasInstance(true);
         onConnectionChange(true);
+        // Check status silently
+        checkStatusSilent();
       }
     })();
   }, [customerProductId]);
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+    };
+  }, []);
 
   const invokeManager = useCallback(async (action: string, extra: Record<string, string> = {}) => {
     const { data, error } = await (supabase as any).functions.invoke('evolution-instance-manager', {
@@ -72,11 +82,72 @@ export function BotWhatsAppApiTab({
     return data;
   }, [customerProductId]);
 
+  // Silent status check (no toasts, no error display)
+  const checkStatusSilent = useCallback(async () => {
+    try {
+      const data = await invokeManager('status');
+      const state = data?.state?.toLowerCase() || 'unknown';
+      
+      if (state === 'open') {
+        setInstanceState('open');
+        setQrCodeBase64(null);
+        setPairingCode(null);
+        stopPolling();
+        // Auto-configure webhook when connected
+        await configureWebhookSilent();
+        return true; // connected
+      } else if (state === 'close') {
+        setInstanceState('close');
+      } else {
+        setInstanceState('connecting');
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, [invokeManager]);
+
+  // Silent webhook configuration
+  const configureWebhookSilent = useCallback(async () => {
+    if (webhookConfigured) return;
+    try {
+      await invokeManager('setup_webhook');
+      setWebhookConfigured(true);
+    } catch (e) {
+      console.error('Webhook auto-config failed:', e);
+    }
+  }, [invokeManager, webhookConfigured]);
+
+  // Start polling for connection status every 5 seconds
+  const startPolling = useCallback(() => {
+    if (pollingRef.current) return; // already polling
+    setPollingStatus(true);
+    
+    pollingRef.current = setInterval(async () => {
+      const connected = await checkStatusSilent();
+      if (connected) {
+        stopPolling();
+        toast({
+          title: '✅ WhatsApp conectado!',
+          description: 'Motor de IA ativado automaticamente. O bot já está respondendo.',
+        });
+      }
+    }, 5000);
+  }, [checkStatusSilent, toast]);
+
+  const stopPolling = useCallback(() => {
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+    setPollingStatus(false);
+  }, []);
+
   // ─── Quick Setup (1 click) ─────────────────────────────────────
   const handleQuickSetup = async () => {
     setCreating(true);
     try {
-      // Step 1: Create instance (name auto-generated from email on server)
+      // Step 1: Create instance
       const createData = await invokeManager('create_instance');
       setHasInstance(true);
       setInstanceName(createData?.instance_name || '');
@@ -90,16 +161,22 @@ export function BotWhatsAppApiTab({
         setInstanceState('connecting');
       }
       if (qrData?.pairingCode) setPairingCode(qrData.pairingCode);
-      if (qrData?.status === 'open') setInstanceState('open');
-
-      // Step 3: Setup webhook
-      await invokeManager('setup_webhook');
-      setWebhookConfigured(true);
-
-      toast({
-        title: '🚀 Tudo pronto!',
-        description: 'Escaneie o QR Code com o WhatsApp para ativar o bot.',
-      });
+      
+      if (qrData?.status === 'open') {
+        setInstanceState('open');
+        await configureWebhookSilent();
+        toast({
+          title: '✅ WhatsApp já conectado!',
+          description: 'Motor de IA ativado automaticamente.',
+        });
+      } else {
+        // Start polling for connection
+        startPolling();
+        toast({
+          title: '📱 QR Code gerado!',
+          description: 'Escaneie com o WhatsApp. A conexão será detectada automaticamente.',
+        });
+      }
     } catch (e: any) {
       toast({
         title: 'Erro na configuração',
@@ -121,13 +198,16 @@ export function BotWhatsAppApiTab({
       if (data?.qrcode) {
         setQrCodeBase64(data.qrcode);
         setInstanceState('connecting');
+        // Start auto-polling
+        startPolling();
+        toast({ title: '📱 QR Code gerado!', description: 'Escaneie com o WhatsApp.' });
       }
       if (data?.pairingCode) setPairingCode(data.pairingCode);
       if (data?.status === 'open') {
         setInstanceState('open');
+        setQrCodeBase64(null);
+        await configureWebhookSilent();
         toast({ title: '✅ WhatsApp já conectado!' });
-      } else {
-        toast({ title: 'QR Code gerado!', description: 'Escaneie com o WhatsApp.' });
       }
     } catch (e: any) {
       toast({ title: 'Erro ao gerar QR Code', description: e.message, variant: 'destructive' });
@@ -136,47 +216,10 @@ export function BotWhatsAppApiTab({
     }
   };
 
-  // ─── Check Status ──────────────────────────────────────────────
-  const handleCheckStatus = async () => {
-    setCheckingStatus(true);
-    try {
-      const data = await invokeManager('status');
-      const state = data?.state?.toLowerCase() || 'unknown';
-      setInstanceState(state === 'open' ? 'open' : state === 'close' ? 'close' : 'connecting');
-
-      if (state === 'open') {
-        setQrCodeBase64(null);
-        toast({ title: '✅ WhatsApp conectado!' });
-      } else {
-        toast({
-          title: `Status: ${state}`,
-          description: state === 'close' ? 'Desconectado. Gere novo QR Code.' : 'Aguardando conexão...',
-        });
-      }
-    } catch (e: any) {
-      toast({ title: 'Erro ao verificar', description: e.message, variant: 'destructive' });
-    } finally {
-      setCheckingStatus(false);
-    }
-  };
-
-  // ─── Setup Webhook ─────────────────────────────────────────────
-  const handleSetupWebhook = async () => {
-    setSettingWebhook(true);
-    try {
-      await invokeManager('setup_webhook');
-      setWebhookConfigured(true);
-      toast({ title: '✅ Motor de IA ativado!', description: 'O bot vai responder automaticamente.' });
-    } catch (e: any) {
-      toast({ title: 'Erro', description: e.message, variant: 'destructive' });
-    } finally {
-      setSettingWebhook(false);
-    }
-  };
-
   // ─── Delete Instance ───────────────────────────────────────────
   const handleDeleteInstance = async () => {
     setDeleting(true);
+    stopPolling();
     try {
       await invokeManager('delete_instance');
       setHasInstance(false);
@@ -197,7 +240,7 @@ export function BotWhatsAppApiTab({
   const stateLabel: Record<string, { text: string; color: string }> = {
     none: { text: 'Sem conexão', color: 'text-muted-foreground border-muted-foreground/30' },
     created: { text: 'Criada', color: 'text-yellow-500 border-yellow-500/30' },
-    connecting: { text: 'Aguardando QR', color: 'text-orange-500 border-orange-500/30' },
+    connecting: { text: 'Aguardando conexão', color: 'text-orange-500 border-orange-500/30' },
     open: { text: 'Conectado', color: 'text-green-500 border-green-500/30' },
     close: { text: 'Desconectado', color: 'text-red-500 border-red-500/30' },
   };
@@ -222,6 +265,9 @@ export function BotWhatsAppApiTab({
         <Badge variant="outline" className={`gap-1 ${currentState.color}`}>
           {instanceState === 'open' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
           {currentState.text}
+          {pollingStatus && instanceState !== 'open' && (
+            <Loader2 className="h-3 w-3 animate-spin ml-1" />
+          )}
         </Badge>
       </div>
 
@@ -272,25 +318,12 @@ export function BotWhatsAppApiTab({
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-3">
-              <Button onClick={handleGetQrCode} disabled={loadingQr} variant="outline" className="gap-2">
-                {loadingQr ? <Loader2 className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
-                {loadingQr ? 'Gerando...' : 'Gerar QR Code'}
-              </Button>
-
-              <Button onClick={handleCheckStatus} disabled={checkingStatus} variant="outline" className="gap-2">
-                {checkingStatus ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                Verificar Status
-              </Button>
-
-              <Button
-                onClick={handleSetupWebhook}
-                disabled={settingWebhook}
-                variant={webhookConfigured ? 'outline' : 'default'}
-                className="gap-2"
-              >
-                {settingWebhook ? <Loader2 className="h-4 w-4 animate-spin" /> : <Webhook className="h-4 w-4" />}
-                {settingWebhook ? 'Ativando...' : webhookConfigured ? '✅ IA Ativa' : 'Ativar Motor de IA'}
-              </Button>
+              {instanceState !== 'open' && (
+                <Button onClick={handleGetQrCode} disabled={loadingQr} variant="outline" className="gap-2">
+                  {loadingQr ? <Loader2 className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
+                  {loadingQr ? 'Gerando...' : 'Gerar QR Code'}
+                </Button>
+              )}
 
               <Button
                 variant="ghost"
@@ -322,9 +355,12 @@ export function BotWhatsAppApiTab({
                     <code className="text-lg font-bold tracking-widest text-primary">{pairingCode}</code>
                   </div>
                 )}
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Verificando conexão automaticamente...
+                </div>
                 <p className="text-xs text-muted-foreground text-center max-w-sm">
                   Abra o WhatsApp → Menu (⋮) → Aparelhos conectados → Conectar aparelho → Escaneie o QR Code.
-                  Após escanear, clique em "Verificar Status".
                 </p>
               </div>
             )}
@@ -336,9 +372,7 @@ export function BotWhatsAppApiTab({
                 <div>
                   <p className="text-sm font-medium text-green-600">WhatsApp conectado com sucesso!</p>
                   <p className="text-xs text-muted-foreground">
-                    {webhookConfigured
-                      ? 'O motor de IA está ativo e respondendo mensagens automaticamente.'
-                      : 'Clique em "Ativar Motor de IA" para habilitar as respostas automáticas.'}
+                    O motor de IA está ativo e respondendo mensagens automaticamente.
                   </p>
                 </div>
               </div>
@@ -351,7 +385,7 @@ export function BotWhatsAppApiTab({
                 <div>
                   <p className="text-sm font-medium">Motor de IA ativo</p>
                   <p className="text-xs text-muted-foreground">
-                    Todas as mensagens recebidas serão processadas automaticamente pelo motor neural.
+                    Todas as mensagens recebidas serão processadas automaticamente pelo motor neural com suas configurações.
                   </p>
                 </div>
               </div>
@@ -369,8 +403,8 @@ export function BotWhatsAppApiTab({
           <ol className="space-y-3 text-sm">
             {[
               { step: '1', text: 'Clique em "Conectar WhatsApp" para iniciar a configuração automática', done: hasInstance },
-              { step: '2', text: 'Escaneie o QR Code com o WhatsApp que será usado pelo bot', done: instanceState === 'open' },
-              { step: '3', text: 'O motor de IA é ativado automaticamente — o bot já começa a funcionar!', done: webhookConfigured },
+              { step: '2', text: 'Escaneie o QR Code — a conexão é detectada automaticamente', done: instanceState === 'open' },
+              { step: '3', text: 'O motor de IA e webhook são ativados automaticamente ao conectar', done: webhookConfigured },
             ].map((item) => (
               <li key={item.step} className="flex items-start gap-3">
                 <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
