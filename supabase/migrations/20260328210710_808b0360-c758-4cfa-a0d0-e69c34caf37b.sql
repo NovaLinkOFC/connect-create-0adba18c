@@ -1,0 +1,1 @@
+ALTER TABLE public.evolution_instances ADD CONSTRAINT evolution_instances_customer_product_id_key UNIQUE (customer_product_id);
