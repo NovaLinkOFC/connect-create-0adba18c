@@ -2,7 +2,7 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Star } from "lucide-react";
-import heroBannerVideo from "@/assets/hero-banner.mp4";
+const heroBannerVideo = "/images/hero-banner.png";
 
 export const HeroSection = () => {
   return (
