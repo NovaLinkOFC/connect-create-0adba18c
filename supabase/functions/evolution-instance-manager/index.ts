@@ -75,30 +75,68 @@ serve(async (req) => {
 
     // ─── ACTION: create_instance ─────────────────────────────────────
     if (action === "create_instance") {
-      const createResp = await fetch(`${EVOLUTION_URL}/instance/create`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: EVOLUTION_APIKEY,
-        },
-        body: JSON.stringify({
-          instanceName,
-          integration: "WHATSAPP-BAILEYS",
-          qrcode: true,
-          rejectCall: false,
-          groupsIgnore: true,
-          alwaysOnline: false,
-          readMessages: false,
-          readStatus: false,
-          syncFullHistory: false,
-        }),
-      });
+      console.log("Creating instance:", instanceName, "URL:", `${EVOLUTION_URL}/instance/create`);
 
-      const createData = await createResp.json().catch(() => null);
-      if (!createResp.ok) {
-        const errMsg = createData?.message || createData?.error || `HTTP ${createResp.status}`;
-        console.error("create_error:", errMsg);
-        return json({ error: "create_failed", details: errMsg }, 400);
+      // First try to check if instance already exists
+      const fetchResp = await fetch(
+        `${EVOLUTION_URL}/instance/fetchInstances?instanceName=${encodeURIComponent(instanceName)}`,
+        { headers: { apikey: EVOLUTION_APIKEY } }
+      ).catch(() => null);
+
+      let existingInstance = null;
+      if (fetchResp?.ok) {
+        const fetchData = await fetchResp.json().catch(() => null);
+        console.log("fetchInstances result:", JSON.stringify(fetchData));
+        if (Array.isArray(fetchData) && fetchData.length > 0) {
+          existingInstance = fetchData[0];
+        } else if (fetchData?.instance) {
+          existingInstance = fetchData;
+        }
+      } else if (fetchResp) {
+        await fetchResp.text().catch(() => "");
+      }
+
+      let createData: any = null;
+
+      if (existingInstance) {
+        console.log("Instance already exists, skipping create");
+        createData = existingInstance;
+      } else {
+        const createResp = await fetch(`${EVOLUTION_URL}/instance/create`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: EVOLUTION_APIKEY,
+          },
+          body: JSON.stringify({
+            instanceName,
+            integration: "WHATSAPP-BAILEYS",
+            qrcode: true,
+            rejectCall: false,
+            groupsIgnore: true,
+            alwaysOnline: false,
+            readMessages: false,
+            readStatus: false,
+            syncFullHistory: false,
+          }),
+        });
+
+        const respText = await createResp.text();
+        console.log("create response status:", createResp.status, "body:", respText);
+
+        try { createData = JSON.parse(respText); } catch { createData = null; }
+
+        if (!createResp.ok) {
+          // If 403/409 it might mean instance already exists — try to continue
+          if (createResp.status === 403 || createResp.status === 409) {
+            console.log("Create returned", createResp.status, "- instance may already exist, continuing...");
+            createData = { instanceName };
+          } else {
+            const errMsg = createData?.message || createData?.error || `HTTP ${createResp.status}`;
+            console.error("create_error:", errMsg);
+            return json({ error: "create_failed", details: errMsg }, 400);
+          }
+        }
       }
 
       // Save to evolution_instances
