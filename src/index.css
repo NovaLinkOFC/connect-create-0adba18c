@@ -2,96 +2,381 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
-*/
+/* Design system futurista para loja de IA - Todas as cores em HSL */
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-
-    --radius: 0.5rem;
-
-    --sidebar-background: 0 0% 98%;
-
-    --sidebar-foreground: 240 5.3% 26.1%;
-
-    --sidebar-primary: 240 5.9% 10%;
-
-    --sidebar-primary-foreground: 0 0% 98%;
-
-    --sidebar-accent: 240 4.8% 95.9%;
-
-    --sidebar-accent-foreground: 240 5.9% 10%;
-
-    --sidebar-border: 220 13% 91%;
-
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
+    /* Cores base futuristas */
+    --background: 222 84% 3%;
     --foreground: 210 40% 98%;
 
-    --card: 222.2 84% 4.9%;
+    /* Cards com glassmorphism */
+    --card: 220 20% 8%;
     --card-foreground: 210 40% 98%;
 
-    --popover: 222.2 84% 4.9%;
+    /* Popover */
+    --popover: 220 20% 8%;
     --popover-foreground: 210 40% 98%;
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    /* Primary - azul cibernético */
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 84% 3%;
+    --primary-glow: 217 91% 70%;
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    /* Secondary - azul escuro */
+    --secondary: 220 25% 15%;
+    --secondary-foreground: 210 40% 90%;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    /* Muted */
+    --muted: 220 15% 12%;
+    --muted-foreground: 215 15% 65%;
 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    /* Accent - ciano tech */
+    --accent: 180 100% 70%;
+    --accent-foreground: 222 84% 3%;
 
-    --destructive: 0 62.8% 30.6%;
+    /* Success - verde tech */
+    --success: 120 100% 60%;
+    --success-foreground: 222 84% 3%;
+
+    /* Warning - laranja tech */
+    --warning: 30 100% 60%;
+    --warning-foreground: 222 84% 3%;
+
+    /* Destructive */
+    --destructive: 0 85% 60%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    /* Borders e inputs */
+    --border: 220 25% 20%;
+    --input: 220 25% 15%;
+    --ring: 217 91% 60%;
+
+    /* Gradientes futuristas */
+    --gradient-primary: linear-gradient(135deg, hsl(217 91% 60%), hsl(180 100% 70%));
+    --gradient-background: linear-gradient(180deg, hsl(222 84% 3%), hsl(220 50% 5%));
+    --gradient-card: linear-gradient(135deg, hsl(220 25% 8% / 0.8), hsl(220 30% 12% / 0.6));
+    --gradient-hero: linear-gradient(135deg, hsl(217 91% 60% / 0.2), hsl(180 100% 70% / 0.1));
+
+    /* Sombras com glow */
+    --shadow-glow: 0 0 40px hsl(217 91% 60% / 0.3);
+    --shadow-card: 0 8px 32px hsl(220 50% 2% / 0.5);
+    --shadow-button: 0 4px 16px hsl(217 91% 60% / 0.4);
+
+    /* Transições suaves */
+    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    --transition-fast: all 0.15s ease-out;
+
+    /* Cores para gráficos */
+    --chart-1: 142 76% 36%;
+    --chart-2: 346 87% 43%;
+    --chart-3: 197 37% 24%;
+    --chart-4: 43 74% 66%;
+    --chart-5: 27 87% 67%;
+
+    --radius: 1rem;
   }
+
+  .light {
+    --background: 210 40% 98%;
+    --foreground: 222 84% 4%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 84% 4%;
+    --primary: 217 91% 50%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 180 100% 50%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 85% 60%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 217 91% 50%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 84% 4%;
+    --gradient-background: linear-gradient(180deg, hsl(210 40% 98%), hsl(210 40% 95%));
+    --gradient-card: linear-gradient(135deg, hsl(0 0% 100% / 0.9), hsl(210 40% 96% / 0.8));
+    --shadow-glow: 0 0 40px hsl(217 91% 50% / 0.15);
+    --shadow-card: 0 8px 32px hsl(220 50% 50% / 0.1);
+    --shadow-button: 0 4px 16px hsl(217 91% 50% / 0.2);
+    color: hsl(222 84% 4%);
+    background: hsl(210 40% 98%);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    background: var(--gradient-background);
+    min-height: 100vh;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer components {
+  /* Padrão de linhas tech de fundo */
+  .bg-tech-lines {
+    background-image: 
+      linear-gradient(90deg, hsl(217 91% 60% / 0.1) 1px, transparent 1px),
+      linear-gradient(hsl(217 91% 60% / 0.1) 1px, transparent 1px);
+    background-size: 50px 50px;
+    animation: techLinesMove 20s linear infinite;
+  }
+
+  /* Glassmorphism para cards */
+  .glass {
+    background: hsl(220 25% 8% / 0.8);
+    backdrop-filter: blur(16px);
+    border: 1px solid hsl(220 30% 20% / 0.3);
+  }
+
+  /* Glow effects */
+  .glow-primary {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .glow-card {
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Hover effects */
+  .hover-lift {
+    transition: var(--transition-smooth);
+  }
+
+  .hover-lift:hover {
+    transform: translateY(-4px);
+  }
+
+  .hover-glow:hover {
+    box-shadow: var(--shadow-glow);
+  }
+
+  /* Tech border animation */
+  .tech-border {
+    position: relative;
+    background: var(--gradient-card);
+    border-radius: var(--radius);
+  }
+
+  .tech-border::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    background: var(--gradient-primary);
+    border-radius: inherit;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: xor;
+    -webkit-mask-composite: xor;
+  }
+
+  /* Gradient text */
+  .gradient-text {
+    background: var(--gradient-primary);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Loading animation */
+  .pulse-glow {
+    animation: pulseGlow 2s ease-in-out infinite;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* Animações */
+@keyframes techLinesMove {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 50px 50px;
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 20px hsl(217 91% 60% / 0.3);
+  }
+  50% {
+    box-shadow: 0 0 40px hsl(217 91% 60% / 0.6);
+  }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.6s ease-out;
+}
+
+/* iOS-style toast notifications */
+.ios-toast {
+  min-width: 360px;
+  padding: 16px 20px !important;
+  border: 1px solid hsl(var(--border) / 0.2) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  box-shadow: 0 10px 40px -10px hsl(var(--foreground) / 0.2),
+              0 0 0 1px hsl(var(--foreground) / 0.05) !important;
+  animation: slideDown 0.35s cubic-bezier(0.21, 1.02, 0.73, 1) forwards !important;
+}
+
+.ios-toast[data-type="success"] {
+  background: hsl(var(--success) / 0.1) !important;
+  border-color: hsl(var(--success) / 0.2) !important;
+}
+
+.ios-toast[data-type="error"] {
+  background: hsl(var(--destructive) / 0.1) !important;
+  border-color: hsl(var(--destructive) / 0.2) !important;
+}
+
+.ios-toast[data-type="warning"] {
+  background: hsl(var(--warning) / 0.1) !important;
+  border-color: hsl(var(--warning) / 0.2) !important;
+}
+
+.ios-toast[data-type="info"] {
+  background: hsl(var(--primary) / 0.1) !important;
+  border-color: hsl(var(--primary) / 0.2) !important;
+}
+
+@keyframes slideDown {
+  from {
+    transform: translateY(-100%) scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+[data-sonner-toaster] {
+  --normal-bg: transparent !important;
+  --normal-border: transparent !important;
+}
+
+/* ══════ Tema Gestão de Frotas (dark automotivo) ══════ */
+.fleet-theme {
+  --background: 220 20% 7%;
+  --foreground: 210 20% 92%;
+  --card: 220 18% 11%;
+  --card-foreground: 210 20% 92%;
+  --popover: 220 18% 11%;
+  --popover-foreground: 210 20% 92%;
+  --primary: 210 80% 55%;
+  --primary-foreground: 220 20% 7%;
+  --primary-glow: 210 80% 65%;
+  --secondary: 220 15% 16%;
+  --secondary-foreground: 210 20% 85%;
+  --muted: 220 12% 14%;
+  --muted-foreground: 215 12% 55%;
+  --accent: 175 60% 50%;
+  --accent-foreground: 220 20% 7%;
+  --success: 150 60% 45%;
+  --success-foreground: 220 20% 7%;
+  --warning: 38 90% 55%;
+  --warning-foreground: 220 20% 7%;
+  --destructive: 0 70% 55%;
+  --destructive-foreground: 210 20% 95%;
+  --border: 220 15% 18%;
+  --input: 220 15% 14%;
+  --ring: 210 80% 55%;
+  --gradient-primary: linear-gradient(135deg, hsl(210 80% 55%), hsl(175 60% 50%));
+  --gradient-background: linear-gradient(180deg, hsl(220 20% 7%), hsl(220 25% 5%));
+  --gradient-card: linear-gradient(135deg, hsl(220 18% 11% / 0.9), hsl(220 20% 14% / 0.7));
+  --gradient-hero: linear-gradient(135deg, hsl(210 80% 55% / 0.15), hsl(175 60% 50% / 0.08));
+  --shadow-glow: 0 0 30px hsl(210 80% 55% / 0.2);
+  --shadow-card: 0 6px 24px hsl(220 30% 3% / 0.5);
+  --shadow-button: 0 3px 12px hsl(210 80% 55% / 0.3);
+}
+
+.fleet-theme-light {
+  --background: 210 25% 97%;
+  --foreground: 220 20% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 220 20% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 20% 12%;
+  --primary: 210 80% 50%;
+  --primary-foreground: 0 0% 100%;
+  --primary-glow: 210 80% 60%;
+  --secondary: 210 20% 93%;
+  --secondary-foreground: 220 20% 20%;
+  --muted: 210 15% 94%;
+  --muted-foreground: 215 12% 45%;
+  --accent: 175 60% 40%;
+  --accent-foreground: 0 0% 100%;
+  --success: 150 60% 38%;
+  --success-foreground: 0 0% 100%;
+  --warning: 38 90% 50%;
+  --warning-foreground: 220 20% 10%;
+  --destructive: 0 70% 50%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214 25% 88%;
+  --input: 214 25% 90%;
+  --ring: 210 80% 50%;
+  --gradient-primary: linear-gradient(135deg, hsl(210 80% 50%), hsl(175 60% 40%));
+  --gradient-background: linear-gradient(180deg, hsl(210 25% 97%), hsl(210 20% 94%));
+  --gradient-card: linear-gradient(135deg, hsl(0 0% 100% / 0.9), hsl(210 20% 96% / 0.8));
+  --gradient-hero: linear-gradient(135deg, hsl(210 80% 50% / 0.1), hsl(175 60% 40% / 0.06));
+  --shadow-glow: 0 0 30px hsl(210 80% 50% / 0.12);
+  --shadow-card: 0 6px 24px hsl(220 30% 50% / 0.08);
+  --shadow-button: 0 3px 12px hsl(210 80% 50% / 0.2);
+  color: hsl(220 20% 12%);
+  background: hsl(210 25% 97%);
+}
+
+/* Estilos específicos por dispositivo */
+[data-device="mobile"] {
+  font-size: 14px;
+}
+
+[data-device="mobile"] .container {
+  @apply px-4;
+}
+
+[data-device="tablet"] {
+  font-size: 15px;
+}
+
+[data-device="tablet"] .container {
+  @apply px-6;
+}
+
+[data-device="desktop"] {
+  font-size: 16px;
+}
+
+[data-device="desktop"] .container {
+  @apply px-8;
 }
 
 @layer base {

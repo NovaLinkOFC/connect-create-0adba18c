@@ -1,0 +1,260 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.75.0";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+};
+
+function json(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    const authHeader = req.headers.get("authorization") ?? "";
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+    // Credentials from secrets — never exposed to client
+    const EVOLUTION_URL = (Deno.env.get("EVOLUTION_API_URL") || "").replace(/\/$/, "");
+    const EVOLUTION_APIKEY = Deno.env.get("EVOLUTION_GLOBAL_APIKEY") || "";
+
+    if (!EVOLUTION_URL || !EVOLUTION_APIKEY) {
+      console.error("Missing EVOLUTION_API_URL or EVOLUTION_GLOBAL_APIKEY secrets");
+      return json({ error: "server_config_error" }, 500);
+    }
+
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    if (authError || !user) {
+      return json({ error: "unauthorized" }, 401);
+    }
+
+    const body = await req.json();
+    const { action, customer_product_id } = body;
+
+    if (!action) return json({ error: "missing_action" }, 400);
+    if (!customer_product_id) return json({ error: "missing_customer_product_id" }, 400);
+
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey);
+
+    // Verify user owns this customer_product or is admin
+    const { data: cp } = await serviceClient
+      .from("customer_products")
+      .select("id, user_id")
+      .eq("id", customer_product_id)
+      .maybeSingle();
+
+    if (!cp) return json({ error: "customer_product_not_found" }, 404);
+
+    const { data: isAdmin } = await serviceClient.rpc("has_role", {
+      _user_id: user.id,
+      _role: "admin",
+    });
+    if (cp.user_id !== user.id && !isAdmin) {
+      return json({ error: "forbidden" }, 403);
+    }
+
+    // Instance name = user email (sanitized)
+    const instanceName = (user.email || user.id)
+      .replace(/@/g, "_at_")
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .substring(0, 100);
+
+    // ─── ACTION: create_instance ─────────────────────────────────────
+    if (action === "create_instance") {
+      const createResp = await fetch(`${EVOLUTION_URL}/instance/create`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: EVOLUTION_APIKEY,
+        },
+        body: JSON.stringify({
+          instanceName,
+          integration: "WHATSAPP-BAILEYS",
+          qrcode: true,
+          rejectCall: false,
+          groupsIgnore: true,
+          alwaysOnline: false,
+          readMessages: false,
+          readStatus: false,
+          syncFullHistory: false,
+        }),
+      });
+
+      const createData = await createResp.json().catch(() => null);
+      if (!createResp.ok) {
+        const errMsg = createData?.message || createData?.error || `HTTP ${createResp.status}`;
+        console.error("create_error:", errMsg);
+        return json({ error: "create_failed", details: errMsg }, 400);
+      }
+
+      // Save to evolution_instances
+      const { error: upsertErr } = await serviceClient
+        .from("evolution_instances")
+        .upsert(
+          {
+            customer_product_id,
+            user_id: user.id,
+            instance_name: instanceName,
+            evolution_url: EVOLUTION_URL,
+            evolution_apikey: EVOLUTION_APIKEY,
+            is_active: true,
+          },
+          { onConflict: "customer_product_id" }
+        );
+
+      if (upsertErr) {
+        console.error("upsert_error:", upsertErr);
+      }
+
+      return json({
+        ok: true,
+        instance_name: instanceName,
+        qrcode: createData?.qrcode || null,
+      });
+    }
+
+    // Helper: load instance from DB
+    const loadInstance = async () => {
+      const { data: inst } = await serviceClient
+        .from("evolution_instances")
+        .select("instance_name, id")
+        .eq("customer_product_id", customer_product_id)
+        .eq("is_active", true)
+        .maybeSingle();
+      return inst;
+    };
+
+    // ─── ACTION: connect (get QR code) ───────────────────────────────
+    if (action === "connect") {
+      const inst = await loadInstance();
+      if (!inst) return json({ error: "no_instance_found" }, 404);
+
+      const connectResp = await fetch(
+        `${EVOLUTION_URL}/instance/connect/${encodeURIComponent(inst.instance_name)}`,
+        { headers: { apikey: EVOLUTION_APIKEY } }
+      );
+
+      const connectData = await connectResp.json().catch(() => null);
+      if (!connectResp.ok) {
+        return json({
+          error: "connect_failed",
+          details: connectData?.message || `HTTP ${connectResp.status}`,
+        }, 400);
+      }
+
+      return json({
+        ok: true,
+        qrcode: connectData?.base64 || connectData?.qrcode?.base64 || null,
+        pairingCode: connectData?.pairingCode || null,
+        status: connectData?.instance?.state || connectData?.state || "unknown",
+      });
+    }
+
+    // ─── ACTION: status ──────────────────────────────────────────────
+    if (action === "status") {
+      const inst = await loadInstance();
+      if (!inst) return json({ error: "no_instance_found" }, 404);
+
+      const statusResp = await fetch(
+        `${EVOLUTION_URL}/instance/connectionState/${encodeURIComponent(inst.instance_name)}`,
+        { headers: { apikey: EVOLUTION_APIKEY } }
+      );
+
+      const statusData = await statusResp.json().catch(() => null);
+      return json({
+        ok: true,
+        state: statusData?.instance?.state || statusData?.state || "unknown",
+      });
+    }
+
+    // ─── ACTION: setup_webhook ───────────────────────────────────────
+    if (action === "setup_webhook") {
+      const inst = await loadInstance();
+      if (!inst) return json({ error: "no_instance_found" }, 404);
+
+      // Ensure webhook_token
+      const { data: cpData } = await serviceClient
+        .from("customer_products")
+        .select("id, webhook_token")
+        .eq("id", customer_product_id)
+        .single();
+
+      let webhookToken = cpData?.webhook_token;
+      if (!webhookToken) {
+        const bytes = new Uint8Array(32);
+        globalThis.crypto.getRandomValues(bytes);
+        webhookToken = Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
+        await serviceClient
+          .from("customer_products")
+          .update({ webhook_token: webhookToken })
+          .eq("id", customer_product_id);
+      }
+
+      const webhookUrl = `${supabaseUrl}/functions/v1/whatsapp-bot-engine?customer_product_id=${customer_product_id}&token=${webhookToken}`;
+
+      const setResp = await fetch(
+        `${EVOLUTION_URL}/webhook/set/${encodeURIComponent(inst.instance_name)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: EVOLUTION_APIKEY,
+          },
+          body: JSON.stringify({
+            enabled: true,
+            url: webhookUrl,
+            webhookByEvents: false,
+            webhookBase64: false,
+            events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
+          }),
+        }
+      );
+
+      const setData = await setResp.json().catch(() => null);
+      if (!setResp.ok) {
+        return json({
+          error: "webhook_setup_failed",
+          details: setData?.message || `HTTP ${setResp.status}`,
+        }, 400);
+      }
+
+      return json({ ok: true });
+    }
+
+    // ─── ACTION: delete_instance ─────────────────────────────────────
+    if (action === "delete_instance") {
+      const inst = await loadInstance();
+      if (inst) {
+        await fetch(
+          `${EVOLUTION_URL}/instance/delete/${encodeURIComponent(inst.instance_name)}`,
+          { method: "DELETE", headers: { apikey: EVOLUTION_APIKEY } }
+        ).catch(() => {});
+
+        await serviceClient
+          .from("evolution_instances")
+          .update({ is_active: false })
+          .eq("id", inst.id);
+      }
+      return json({ ok: true });
+    }
+
+    return json({ error: "unknown_action" }, 400);
+  } catch (err) {
+    console.error("instance-manager error:", err);
+    return json({ error: "internal_error", message: String(err) }, 500);
+  }
+});
