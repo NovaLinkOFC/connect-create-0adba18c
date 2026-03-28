@@ -76,7 +76,7 @@ serve(async (req) => {
       return corsResponse({ error: "motor_desligado", details: "O motor IA está desligado. Ligue-o na aba Status antes de testar." }, 409, origin);
     }
 
-    const provider = (cfg?.provider as string) || "openai";
+    const provider = (cfg?.provider as string) || "groq";
     let systemPrompt = (cfg?.system_prompt as string) ||
       `Você é um assistente de WhatsApp do negócio ${cfg?.business_name || ""}. Responda de forma objetiva e útil.`;
     const temperature = Number(cfg?.temperature ?? 0.7);
@@ -106,7 +106,13 @@ serve(async (req) => {
       console.error("knowledge_load_error:", e);
     }
 
-    const resolved = await resolveAICredentials(serviceClient, provider, userId, cfg?.model);
+    const resolved = await resolveAICredentials(
+      serviceClient,
+      provider,
+      userId,
+      cfg?.model,
+      customerProductId,
+    );
 
     if (!resolved) {
       return corsResponse({

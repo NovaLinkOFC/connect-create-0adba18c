@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, Send, Trash2, AlertTriangle } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +34,7 @@ export function WhatsAppBotTestChat(props: { customerProductId: string; business
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [showMotorOffDialog, setShowMotorOffDialog] = useState(false);
+  const { toast } = useToast();
 
   const title = useMemo(() => props.businessName ? `Chat de teste — ${props.businessName}` : "Chat de teste", [props.businessName]);
   const motorOff = props.motorActive === false;
@@ -51,16 +53,45 @@ export function WhatsAppBotTestChat(props: { customerProductId: string; business
         body: { customer_product_id: props.customerProductId, message: trimmed },
       });
 
-      if (error || data?.error) {
-        setShowMotorOffDialog(true);
+      if (error) {
+        const errMessage = String((error as any)?.message || "Falha na chamada do chat interno");
+        const errStatus = Number((error as any)?.context?.status || 0);
+
+        if (errStatus === 409 && /motor_desligado|desligado/i.test(errMessage)) {
+          setShowMotorOffDialog(true);
+        } else {
+          toast({
+            title: "Erro no chat de teste",
+            description: errMessage,
+            variant: "destructive",
+          });
+        }
+        return;
+      }
+
+      if (data?.error) {
+        if (data.error === "motor_desligado") {
+          setShowMotorOffDialog(true);
+          return;
+        }
+
+        toast({
+          title: "Erro no chat de teste",
+          description: String(data?.details || data?.error || "Erro desconhecido"),
+          variant: "destructive",
+        });
         return;
       }
 
       const replyText = String(data?.reply ?? "").trim() || "Ok!";
       const botMsg: ChatMessage = { id: newId(), role: "assistant", content: replyText, createdAt: Date.now() };
       setMessages((prev) => [...prev, botMsg]);
-    } catch {
-      setShowMotorOffDialog(true);
+    } catch (e: any) {
+      toast({
+        title: "Erro no chat de teste",
+        description: String(e?.message || "Falha inesperada ao enviar mensagem"),
+        variant: "destructive",
+      });
     } finally {
       setSending(false);
     }
