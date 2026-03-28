@@ -261,7 +261,7 @@ serve(async (req) => {
       const inst = await loadInstance();
       if (!inst) return json({ error: "no_instance_found" }, 404);
 
-      // Ensure webhook_token
+      // Ensure unique webhook_token per customer_product
       const { data: cpData } = await serviceClient
         .from("customer_products")
         .select("id, webhook_token")
@@ -279,35 +279,68 @@ serve(async (req) => {
           .eq("id", customer_product_id);
       }
 
+      // Unique webhook URL per instance (token ensures security)
       const webhookUrl = `${supabaseUrl}/functions/v1/whatsapp-bot-engine?customer_product_id=${customer_product_id}&token=${webhookToken}`;
+      console.log("Setting webhook for", inst.instance_name, "→", webhookUrl);
 
-      const setResp = await fetch(
+      const webhookPayload = {
+        enabled: true,
+        url: webhookUrl,
+        webhookByEvents: false,
+        webhookBase64: false,
+        events: [
+          "MESSAGES_UPSERT",
+          "MESSAGES_UPDATE",
+          "CONNECTION_UPDATE",
+          "QRCODE_UPDATED",
+        ],
+      };
+
+      // Try Evolution API v2 endpoint first, then v1 fallback
+      const endpoints = [
         `${EVOLUTION_URL}/webhook/set/${encodeURIComponent(inst.instance_name)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: EVOLUTION_APIKEY,
-          },
-          body: JSON.stringify({
-            enabled: true,
-            url: webhookUrl,
-            webhookByEvents: false,
-            webhookBase64: false,
-            events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
-          }),
-        }
-      );
+        `${EVOLUTION_URL}/webhook/instance/${encodeURIComponent(inst.instance_name)}`,
+      ];
 
-      const setData = await setResp.json().catch(() => null);
-      if (!setResp.ok) {
+      let success = false;
+      let lastError = "";
+
+      for (const endpoint of endpoints) {
+        try {
+          console.log("Trying webhook endpoint:", endpoint);
+          const setResp = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: EVOLUTION_APIKEY,
+            },
+            body: JSON.stringify(webhookPayload),
+          });
+
+          const setData = await setResp.json().catch(() => null);
+          console.log("Webhook response:", setResp.status, JSON.stringify(setData));
+
+          if (setResp.ok) {
+            success = true;
+            console.log("✅ Webhook configured successfully via", endpoint);
+            break;
+          }
+
+          lastError = setData?.message || `HTTP ${setResp.status}`;
+        } catch (e) {
+          lastError = String(e);
+          console.error("Webhook endpoint failed:", endpoint, e);
+        }
+      }
+
+      if (!success) {
         return json({
           error: "webhook_setup_failed",
-          details: setData?.message || `HTTP ${setResp.status}`,
+          details: lastError,
         }, 400);
       }
 
-      return json({ ok: true });
+      return json({ ok: true, webhook_url: webhookUrl });
     }
 
     // ─── ACTION: delete_instance ─────────────────────────────────────
