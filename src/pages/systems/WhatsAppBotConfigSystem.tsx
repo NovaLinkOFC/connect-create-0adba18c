@@ -555,7 +555,7 @@ const WhatsAppBotConfigSystem = () => {
 
                 <TabsContent value="chat">
                   {productId ? (
-                    <WhatsAppBotTestChat customerProductId={productId} businessName={config.businessName} motorActive={botInstances.active?.is_active ?? false} />
+                    <WhatsAppBotTestChat customerProductId={productId} businessName={config.businessName} motorActive={botInstances.active?.is_active ?? true} />
                   ) : null}
                 </TabsContent>
               </div>
