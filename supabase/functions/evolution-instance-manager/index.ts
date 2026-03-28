@@ -178,8 +178,45 @@ serve(async (req) => {
 
     // ─── ACTION: connect (get QR code) ───────────────────────────────
     if (action === "connect") {
-      const inst = await loadInstance();
-      if (!inst) return json({ error: "no_instance_found" }, 404);
+      let inst = await loadInstance();
+      
+      // If no local record, check if instance exists in Evolution API and sync
+      if (!inst) {
+        console.log("No local instance found, checking Evolution API for:", instanceName);
+        const checkResp = await fetch(
+          `${EVOLUTION_URL}/instance/fetchInstances?instanceName=${encodeURIComponent(instanceName)}`,
+          { headers: { apikey: EVOLUTION_APIKEY } }
+        ).catch(() => null);
+        
+        let exists = false;
+        if (checkResp?.ok) {
+          const checkData = await checkResp.json().catch(() => null);
+          if ((Array.isArray(checkData) && checkData.length > 0) || checkData?.instance) {
+            exists = true;
+          }
+        } else if (checkResp) {
+          await checkResp.text().catch(() => "");
+        }
+        
+        if (exists) {
+          console.log("Instance exists in Evolution, syncing to DB");
+          const { error: syncErr } = await serviceClient
+            .from("evolution_instances")
+            .upsert({
+              customer_product_id,
+              user_id: user.id,
+              instance_name: instanceName,
+              evolution_url: EVOLUTION_URL,
+              evolution_apikey: EVOLUTION_APIKEY,
+              is_active: true,
+            }, { onConflict: "customer_product_id" });
+          
+          if (syncErr) console.error("sync upsert error:", syncErr);
+          inst = { instance_name: instanceName, id: "" };
+        } else {
+          return json({ error: "no_instance_found" }, 404);
+        }
+      }
 
       const connectResp = await fetch(
         `${EVOLUTION_URL}/instance/connect/${encodeURIComponent(inst.instance_name)}`,
