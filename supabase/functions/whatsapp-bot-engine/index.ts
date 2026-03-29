@@ -200,9 +200,12 @@ serve(async (req) => {
     const instanceName = payload?.instance || "";
     const event = payload?.event;
 
+    console.log(`📩 Webhook event: "${event}" from instance: "${instanceName}"`);
+
     // Only process message events
     if (event !== "messages.upsert") {
-      return corsResponse({ ok: true, skipped: "non_message_event" }, 200, origin);
+      console.log(`⏭️ Skipping non-message event: ${event}`);
+      return corsResponse({ ok: true, skipped: "non_message_event", event }, 200, origin);
     }
 
     const data = payload?.data || {};
