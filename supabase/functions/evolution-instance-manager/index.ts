@@ -296,20 +296,25 @@ serve(async (req) => {
         ],
       };
 
-      // Try Evolution API v2 endpoint first, then v1 fallback
-      const endpoints = [
-        `${EVOLUTION_URL}/webhook/set/${encodeURIComponent(inst.instance_name)}`,
-        `${EVOLUTION_URL}/webhook/instance/${encodeURIComponent(inst.instance_name)}`,
+      // Try multiple Evolution API webhook endpoints and methods
+      const encodedName = encodeURIComponent(inst.instance_name);
+      const attempts = [
+        { method: "POST", url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
+        { method: "PUT",  url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
+        { method: "POST", url: `${EVOLUTION_URL}/webhook/instance/${encodedName}` },
+        { method: "PUT",  url: `${EVOLUTION_URL}/webhook/instance/${encodedName}` },
+        // Some versions use /instance/webhook/
+        { method: "POST", url: `${EVOLUTION_URL}/instance/webhook/${encodedName}` },
       ];
 
       let success = false;
       let lastError = "";
 
-      for (const endpoint of endpoints) {
+      for (const attempt of attempts) {
         try {
-          console.log("Trying webhook endpoint:", endpoint);
-          const setResp = await fetch(endpoint, {
-            method: "POST",
+          console.log(`Trying webhook: ${attempt.method} ${attempt.url}`);
+          const setResp = await fetch(attempt.url, {
+            method: attempt.method,
             headers: {
               "Content-Type": "application/json",
               apikey: EVOLUTION_APIKEY,
@@ -317,19 +322,19 @@ serve(async (req) => {
             body: JSON.stringify(webhookPayload),
           });
 
-          const setData = await setResp.json().catch(() => null);
-          console.log("Webhook response:", setResp.status, JSON.stringify(setData));
+          const setText = await setResp.text();
+          console.log("Webhook response:", setResp.status, setText.slice(0, 500));
 
           if (setResp.ok) {
             success = true;
-            console.log("✅ Webhook configured successfully via", endpoint);
+            console.log("✅ Webhook configured via", attempt.method, attempt.url);
             break;
           }
 
-          lastError = setData?.message || `HTTP ${setResp.status}`;
+          lastError = `${attempt.method} ${setResp.status}: ${setText.slice(0, 200)}`;
         } catch (e) {
-          lastError = String(e);
-          console.error("Webhook endpoint failed:", endpoint, e);
+          lastError = `${attempt.method}: ${String(e)}`;
+          console.error("Webhook attempt failed:", attempt.url, e);
         }
       }
 
