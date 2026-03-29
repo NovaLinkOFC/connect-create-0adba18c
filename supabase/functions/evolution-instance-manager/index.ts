@@ -139,6 +139,9 @@ serve(async (req) => {
         }
       }
 
+      // Delay 3s para a instância propagar no banco da Evolution
+      await new Promise((r) => setTimeout(r, 3000));
+
       // Save to evolution_instances
       const { error: upsertErr } = await serviceClient
         .from("evolution_instances")
