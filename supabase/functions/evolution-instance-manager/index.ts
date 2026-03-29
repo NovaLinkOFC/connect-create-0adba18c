@@ -139,6 +139,9 @@ serve(async (req) => {
         }
       }
 
+      // Delay 3s para a instância propagar no banco da Evolution
+      await new Promise((r) => setTimeout(r, 3000));
+
       // Save to evolution_instances
       const { error: upsertErr } = await serviceClient
         .from("evolution_instances")
@@ -283,24 +286,25 @@ serve(async (req) => {
       const webhookUrl = `${supabaseUrl}/functions/v1/whatsapp-bot-engine?customer_product_id=${customer_product_id}&token=${webhookToken}`;
       console.log("Setting webhook for", inst.instance_name, "→", webhookUrl);
 
+      // Evolution API v2.3.7 requires payload wrapped in "webhook" property
       const webhookPayload = {
-        enabled: true,
-        url: webhookUrl,
-        webhookByEvents: false,
-        webhookBase64: false,
-        events: [
-          "MESSAGES_UPSERT",
-          "MESSAGES_UPDATE",
-          "CONNECTION_UPDATE",
-          "QRCODE_UPDATED",
-        ],
+        webhook: {
+          enabled: true,
+          url: webhookUrl,
+          webhook_by_events: false,
+          events: [
+            "MESSAGES_UPSERT",
+            "MESSAGES_UPDATE",
+            "CONNECTION_UPDATE",
+            "QRCODE_UPDATED",
+          ],
+        },
       };
 
-      // Evolution API v2.3.7 webhook endpoints
+      // Evolution API v2.3.7 webhook endpoint
       const encodedName = encodeURIComponent(inst.instance_name);
       const attempts = [
         { method: "POST", url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
-        { method: "PUT",  url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
       ];
 
       let success = false;
