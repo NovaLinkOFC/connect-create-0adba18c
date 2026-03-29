@@ -174,16 +174,20 @@ serve(async (req) => {
       cpUserId = evoInstance.user_id;
     }
 
-    // Check bot instance is active
+    // Check bot instance is active (soft check — don't block if table has no rows)
     const { data: botInstance } = await service
       .from("bot_instances")
       .select("is_active")
       .eq("customer_product_id", customerProductId)
-      .eq("is_active", true)
       .maybeSingle();
-    if (!botInstance) {
+    
+    // Only skip if explicitly deactivated (is_active = false). If no row exists, proceed.
+    if (botInstance && botInstance.is_active === false) {
+      console.log(`Bot instance explicitly deactivated for ${customerProductId}`);
       return corsResponse({ ok: true, skipped: "bot_instance_inactive" }, 200, origin);
     }
+
+    console.log(`✅ Processing message for customer_product: ${customerProductId}`);
 
     // Persist raw event
     service.from("whatsapp_inbox_events").insert({
