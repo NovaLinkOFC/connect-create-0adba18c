@@ -296,15 +296,11 @@ serve(async (req) => {
         ],
       };
 
-      // Try multiple Evolution API webhook endpoints and methods
+      // Evolution API v2.3.7 webhook endpoints
       const encodedName = encodeURIComponent(inst.instance_name);
       const attempts = [
         { method: "POST", url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
         { method: "PUT",  url: `${EVOLUTION_URL}/webhook/set/${encodedName}` },
-        { method: "POST", url: `${EVOLUTION_URL}/webhook/instance/${encodedName}` },
-        { method: "PUT",  url: `${EVOLUTION_URL}/webhook/instance/${encodedName}` },
-        // Some versions use /instance/webhook/
-        { method: "POST", url: `${EVOLUTION_URL}/instance/webhook/${encodedName}` },
       ];
 
       let success = false;
